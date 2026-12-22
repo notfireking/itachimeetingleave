@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Itachi Crow Genjutsu — Anime Virtual Cam</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23d90016' stroke='%230b0c10' stroke-width='2.5'/%3E%3Cpath d='M16 16 Q21 5 28 16 Q21 15 16 16 Q23 26 10 26 Q15 21 16 16 Q4 17 10 6 Q13 12 16 16 Z' fill='%23070001'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23070001'/%3E%3Ccircle cx='16' cy='16' r='1.5' fill='%23ff2a3c'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+
+    <!-- MediaPipe Vision Solutions -->
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js"
+      crossorigin="anonymous"
+    ></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Top Header & Live Telemetry -->
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-eye" aria-hidden="true"></span>
+          <div class="brand-text">
+            <h1>Crow Genjutsu</h1>
+            <span class="brand-sub"
+              >Karasu Bunshin &bull; Anime Virtual Cam</span
+            >
+          </div>
+        </div>
+
+        <div class="telemetry">
+          <span id="fpsBadge" class="chip" title="Rendered frames per second"
+            >-- FPS</span
+          >
+          <span
+            id="sealLiveBadge"
+            class="chip chip-seal"
+            title="Live hand sign match telemetry"
+            >NO SEAL</span
+          >
+          <span
+            id="stateBadge"
+            class="chip chip-state"
+            title="Current effect state"
+            >VISIBLE</span
+          >
+          <div
+            id="statusPill"
+            class="status-pill"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="status-dot"></span>
+            <span id="statusText">Initializing camera &amp; MediaPipe...</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 16:9 Main Render Stage -->
+      <main id="stageWrap" class="stage-wrap">
+        <!-- Pure composited output canvas (never polluted by debug UI) -->
+        <canvas id="outputCanvas" width="1280" height="720"></canvas>
+        <!-- Separate vector overlay for hand skeletons, angles & calibration ring -->
+        <canvas
+          id="debugCanvas"
+          width="1280"
+          height="720"
+          aria-hidden="true"
+        ></canvas>
+        <!-- Hidden raw webcam feed -->
+        <video id="webcam" playsinline muted autoplay></video>
+
+        <!-- Empty BG 3-second countdown overlay -->
+        <div id="countdownOverlay" class="countdown-overlay" aria-hidden="true">
+          <div class="countdown-ring">
+            <span id="countdownNum">3</span>
+          </div>
+          <span id="countdownLabel" class="countdown-label"
+            >Step out of frame — averaging clean background</span
+          >
+        </div>
+
+        <!-- Subtle live seal hold progress indicator -->
+        <div id="sealHudChip" class="seal-hud-chip" aria-hidden="true">
+          <span id="sealHudName">TIGER</span>
+          <div class="seal-hud-track">
+            <div id="sealHudFill" class="seal-hud-fill"></div>
+          </div>
+        </div>
+
+        <!-- Brief floating OBS reminder -->
+        <div id="obsHintBadge" class="obs-hint-badge" aria-hidden="true">
+          OBS Mode Active &bull; Press H to return
+        </div>
+      </main>
+
+      <!-- Primary Action Bar -->
+      <nav class="controls" aria-label="Primary controls">
+        <button id="triggerBtn" class="btn primary" type="button">
+          Vanish
+        </button>
+        <button
+          id="flurryBtn"
+          class="btn btn-flurry"
+          type="button"
+          title="Summon an Itachi crow swirl &amp; Sharingan flare over live cam without vanishing (Hotkey: G)"
+        >
+          Crow Flurry
+        </button>
+        <button id="cameraBtn" class="btn" type="button" style="display: none">
+          Enable Camera
+        </button>
+        <button
+          id="bgCaptureBtn"
+          class="btn"
+          type="button"
+          title="Multi-frame empty room capture (Hotkey: B for instant)"
+        >
+          Capture Empty BG (3s)
+        </button>
+        <button
+          id="eyeBtn"
+          class="btn toggled"
+          type="button"
+          title="Cycle eye style (Hotkey: E)"
+        >
+          Eye: Mangekyo
+        </button>
+        <button
+          id="presetBtn"
+          class="btn toggled"
+          type="button"
+          title="Cycle visual style preset (Hotkey: P)"
+        >
+          Style: Shippuden
+        </button>
+        <button
+          id="cadenceBtn"
+          class="btn"
+          type="button"
+          title="Toggle smooth 60 FPS vs classic anime On-2s wing cadence (Hotkey: F)"
+        >
+          Motion: 60 FPS
+        </button>
+        <button
+          id="soundBtn"
+          class="btn"
+          type="button"
+          title="Toggle audio &amp; SFX fades (Hotkey: M)"
+        >
+          Sound: Off
+        </button>
+        <button
+          id="obsBtn"
+          class="btn"
+          type="button"
+          title="Frameless 16:9 clean feed for OBS capture (Hotkey: H)"
+        >
+          Clean OBS Mode
+        </button>
+        <button
+          id="settingsBtn"
+          class="btn btn-drawer"
+          type="button"
+          aria-expanded="false"
+          aria-controls="studioDrawer"
+          title="Open Studio Panel (Hotkey: S)"
+        >
+          Studio Panel
+        </button>
+      </nav>
+
+      <!-- Collapsible Studio Drawer (4 Dedicated Control Cards) -->
+      <section
+        id="studioDrawer"
+        class="studio-drawer"
+        aria-label="Studio tuning settings"
+      >
+        <div class="drawer-grid">
+          <!-- Card 1: Hand Signs & Calibration (seals.js) -->
+          <div class="drawer-card">
+            <div class="card-head">
+              <h2>Hand Signs</h2>
+              <span class="card-tag">seals.js</span>
+            </div>
+
+            <div class="toggle-row">
+              <button
+                id="sealActiveBtn"
+                class="btn btn-sm toggled"
+                type="button"
+              >
+                Auto Seal: On
+              </button>
+              <button id="guideBtn" class="btn btn-sm" type="button">
+                Seal Ring: Off
+              </button>
+              <button
+                id="debugHudBtn"
+                class="btn btn-sm"
+                type="button"
+                title="Hotkey: D"
+              >
+                Hand HUD: Off
+              </button>
+            </div>
+
+            <label class="select-row" for="sealModeSelect">
+              <span>Trigger Mapping</span>
+              <select id="sealModeSelect">
+                <option value="all">All 3 Seals Toggle (Any)</option>
+                <option value="tiger">Two-Hand Tiger (Tora)</option>
+                <option value="cross">Cross (+) Clone Seal</option>
+                <option value="onehand">Itachi One-Hand Seal</option>
+                <option value="split">
+                  Split (Vanish: Tiger/Cross • Return: 1-Hand)
+                </option>
+              </select>
+            </label>
+            <p id="sealActionHint" class="card-note">
+              Hold any enabled seal briefly to toggle Vanish / Reappear.
+            </p>
+
+            <div class="toggle-row">
+              <button
+                id="sealTigerBtn"
+                class="btn btn-sm toggled"
+                type="button"
+              >
+                Tiger: On
+              </button>
+              <button
+                id="sealCrossBtn"
+                class="btn btn-sm toggled"
+                type="button"
+              >
+                Cross +: On
+              </button>
+              <button
+                id="sealOneHandBtn"
+                class="btn btn-sm toggled"
+                type="button"
+              >
+                1-Hand: On
+              </button>
+            </div>
+
+            <label class="slider-row" for="sealHoldSlider">
+              <span class="slider-meta">
+                <span>Hold Time</span>
+                <strong id="sealHoldVal">0.35s</strong>
+              </span>
+              <input
+                id="sealHoldSlider"
+                type="range"
+                min="0.15"
+                max="0.80"
+                step="0.05"
+                value="0.35"
+              />
+            </label>
+
+            <label class="slider-row" for="sealStrictSlider">
+              <span class="slider-meta">
+                <span>Match Threshold</span>
+                <strong id="sealStrictVal">72%</strong>
+              </span>
+              <input
+                id="sealStrictSlider"
+                type="range"
+                min="0.55"
+                max="0.90"
+                step="0.05"
+                value="0.72"
+              />
+            </label>
+
+            <label class="slider-row" for="sealCooldownSlider">
+              <span class="slider-meta">
+                <span>Cooldown</span>
+                <strong id="sealCooldownVal">1.00s</strong>
+              </span>
+              <input
+                id="sealCooldownSlider"
+                type="range"
+                min="0.50"
+                max="2.00"
+                step="0.10"
+                value="1.00"
+              />
+            </label>
+
+            <!-- Live confidence readout for all 3 seals -->
+            <div
+              id="sealDebugReadout"
+              class="seal-meters"
+              aria-label="Live seal confidence meters"
+            >
+              <div class="seal-meter-row">
+                <span>Tiger</span>
+                <div class="seal-meter-track">
+                  <div id="meterTiger" class="seal-meter-fill"></div>
+                </div>
+                <strong id="pctTiger">0%</strong>
+              </div>
+              <div class="seal-meter-row">
+                <span>Cross +</span>
+                <div class="seal-meter-track">
+                  <div id="meterCross" class="seal-meter-fill"></div>
+                </div>
+                <strong id="pctCross">0%</strong>
+              </div>
+              <div class="seal-meter-row">
+                <span>1-Hand</span>
+                <div class="seal-meter-track">
+                  <div id="meterOneHand" class="seal-meter-fill"></div>
+                </div>
+                <strong id="pctOneHand">0%</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Visual & VFX (sprites.js / animations.js) -->
+          <div class="drawer-card">
+            <div class="card-head">
+              <h2>Visual &amp; VFX</h2>
+              <span class="card-tag">Anime Engine</span>
+            </div>
+
+            <label class="select-row" for="flightStyleSelect">
+              <span>Crow Flight Choreography (Hotkey: W)</span>
+              <select id="flightStyleSelect">
+                <option value="vortex">Itachi Murder Vortex (Cyclone)</option>
+                <option value="wipe">Lens Swarm (Camera Wipe)</option>
+                <option value="gust">Gale Sweep (Directional Wind)</option>
+                <option value="scatter">Omnidirectional Clone Burst</option>
+              </select>
+            </label>
+
+            <div class="toggle-row">
+              <button
+                id="monoBtn"
+                class="btn btn-sm toggled"
+                type="button"
+                title="Hotkey: C"
+              >
+                Mono Flash: On
+              </button>
+              <button id="impactBtn" class="btn btn-sm toggled" type="button">
+                Hit-Stop: On
+              </button>
+              <button id="rimBtn" class="btn btn-sm toggled" type="button">
+                Rim Light: On
+              </button>
+              <button id="zoomBtn" class="btn btn-sm toggled" type="button">
+                Impact Zoom: On
+              </button>
+              <button id="trailBtn" class="btn btn-sm toggled" type="button">
+                Ink Trails: On
+              </button>
+              <button id="shadowBtn" class="btn btn-sm toggled" type="button">
+                Room Shadow: On
+              </button>
+              <button id="eyeCrowBtn" class="btn btn-sm toggled" type="button">
+                Eye Reflection: On
+              </button>
+            </div>
+
+            <label class="slider-row" for="crowDensitySlider">
+              <span class="slider-meta">
+                <span>Crow Flock</span>
+                <strong id="crowDensityVal">170</strong>
+              </span>
+              <input
+                id="crowDensitySlider"
+                type="range"
+                min="60"
+                max="260"
+                step="10"
+                value="170"
+              />
+            </label>
+
+            <label class="slider-row" for="featherSlider">
+              <span class="slider-meta">
+                <span>Feathers</span>
+                <strong id="featherVal">95</strong>
+              </span>
+              <input
+                id="featherSlider"
+                type="range"
+                min="20"
+                max="160"
+                step="5"
+                value="95"
+              />
+            </label>
+
+            <label class="slider-row" for="smokeSlider">
+              <span class="slider-meta">
+                <span>Cel Smoke Clouds</span>
+                <strong id="smokeVal">48</strong>
+              </span>
+              <input
+                id="smokeSlider"
+                type="range"
+                min="0"
+                max="80"
+                step="4"
+                value="48"
+              />
+            </label>
+
+            <label class="slider-row" for="speedSlider">
+              <span class="slider-meta">
+                <span>Playback Speed</span>
+                <strong id="speedVal">1.00x</strong>
+              </span>
+              <input
+                id="speedSlider"
+                type="range"
+                min="0.60"
+                max="1.50"
+                step="0.05"
+                value="1.00"
+              />
+            </label>
+          </div>
+
+          <!-- Card 3: Audio & Smooth Fades (audio.js) -->
+          <div class="drawer-card">
+            <div class="card-head">
+              <h2>Audio &amp; Fades</h2>
+              <button
+                id="autoTrimBtn"
+                class="chip-btn toggled"
+                type="button"
+                title="Auto-trim leading/trailing dead silence from custom MP3 files"
+              >
+                Auto-Trim: On
+              </button>
+            </div>
+
+            <label class="slider-row" for="volumeSlider">
+              <span class="slider-meta">
+                <span>Master Volume</span>
+                <strong id="volumeVal">100%</strong>
+              </span>
+              <input
+                id="volumeSlider"
+                type="range"
+                min="0"
+                max="150"
+                step="5"
+                value="100"
+              />
+            </label>
+
+            <label class="slider-row" for="fadeInSlider">
+              <span class="slider-meta">
+                <span>Fade In</span>
+                <strong id="fadeInVal">0.05s</strong>
+              </span>
+              <input
+                id="fadeInSlider"
+                type="range"
+                min="0.01"
+                max="0.40"
+                step="0.01"
+                value="0.05"
+              />
+            </label>
+
+            <label class="slider-row" for="fadeOutSlider">
+              <span class="slider-meta">
+                <span>Fade Out Tail</span>
+                <strong id="fadeOutVal">0.75s</strong>
+              </span>
+              <input
+                id="fadeOutSlider"
+                type="range"
+                min="0.15"
+                max="2.00"
+                step="0.05"
+                value="0.75"
+              />
+            </label>
+
+            <label class="slider-row" for="crossfadeSlider">
+              <span class="slider-meta">
+                <span>Interrupt Crossfade</span>
+                <strong id="crossfadeVal">0.26s</strong>
+              </span>
+              <input
+                id="crossfadeSlider"
+                type="range"
+                min="0.08"
+                max="0.60"
+                step="0.02"
+                value="0.26"
+              />
+            </label>
+
+            <label class="slider-row" for="reverbSlider">
+              <span class="slider-meta">
+                <span>Room Reverb Tail</span>
+                <strong id="reverbVal">30%</strong>
+              </span>
+              <input
+                id="reverbSlider"
+                type="range"
+                min="0"
+                max="80"
+                step="5"
+                value="30"
+              />
+            </label>
+
+            <div class="sfx-slot">
+              <div class="sfx-actions">
+                <button id="vanishSfxBtn" class="btn btn-sm" type="button">
+                  Vanish SFX
+                </button>
+                <button
+                  id="testVanishSfxBtn"
+                  class="btn btn-sm btn-ghost"
+                  type="button"
+                  title="Preview vanish audio with current fade curve"
+                >
+                  Test
+                </button>
+              </div>
+              <span id="vanishSfxInfo" class="sfx-meta"
+                >Checking ./vanish.mp3...</span
+              >
+            </div>
+
+            <div class="sfx-slot">
+              <div class="sfx-actions">
+                <button id="reappearSfxBtn" class="btn btn-sm" type="button">
+                  Reappear SFX
+                </button>
+                <button
+                  id="testReappearSfxBtn"
+                  class="btn btn-sm btn-ghost"
+                  type="button"
+                  title="Preview reappear audio with current fade curve"
+                >
+                  Test
+                </button>
+              </div>
+              <span id="reappearSfxInfo" class="sfx-meta"
+                >Checking ./reappear.mp3...</span
+              >
+            </div>
+
+            <input id="vanishSfxInput" type="file" accept="audio/*,video/*" />
+            <input id="reappearSfxInput" type="file" accept="audio/*,video/*" />
+          </div>
+
+          <!-- Card 4: Camera & Room BG (media.js) -->
+          <div class="drawer-card">
+            <div class="card-head">
+              <h2>Camera &amp; Room</h2>
+              <button
+                id="resetSettingsBtn"
+                class="chip-btn"
+                type="button"
+                title="Reset tuning controls to defaults"
+              >
+                Reset
+              </button>
+            </div>
+
+            <label class="select-row" for="cameraSelect">
+              <span>Video Input</span>
+              <select id="cameraSelect">
+                <option value="">Default Webcam</option>
+              </select>
+            </label>
+
+            <div class="toggle-row">
+              <button
+                id="mirrorBtn"
+                class="btn btn-sm toggled"
+                type="button"
+                title="Hotkey: R"
+              >
+                Mirror: On
+              </button>
+              <button
+                id="persistBgBtn"
+                class="btn btn-sm toggled"
+                type="button"
+              >
+                Save BG: On
+              </button>
+              <button
+                id="maskSmoothBtn"
+                class="btn btn-sm toggled"
+                type="button"
+              >
+                Mask Smooth: On
+              </button>
+            </div>
+
+            <label class="slider-row" for="bgFramesSlider">
+              <span class="slider-meta">
+                <span>BG Avg Frames</span>
+                <strong id="bgFramesVal">15</strong>
+              </span>
+              <input
+                id="bgFramesSlider"
+                type="range"
+                min="5"
+                max="30"
+                step="5"
+                value="15"
+              />
+            </label>
+
+            <div class="bg-preview-box">
+              <canvas id="bgThumb" width="160" height="90"></canvas>
+              <div class="bg-preview-info">
+                <strong id="bgStatusTitle">No Empty BG Saved</strong>
+                <span id="bgStatusSub"
+                  >Step out &amp; click Capture Empty BG (3s) for zero
+                  ghosting.</span
+                >
+                <div class="bg-btn-row">
+                  <button
+                    id="saveBgNowBtn"
+                    class="btn btn-sm btn-ghost"
+                    type="button"
+                  >
+                    Instant Grab (B)
+                  </button>
+                  <button
+                    id="clearBgBtn"
+                    class="btn btn-sm btn-ghost"
+                    type="button"
+                    style="display: none"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Hotkey Strip -->
+      <p class="hint">
+        <span class="kbd">Space</span> toggle &bull;
+        <span class="kbd">G</span> crow flurry &bull;
+        <span class="kbd">W</span> flight style &bull;
+        <span class="kbd">B</span> instant BG &bull;
+        <span class="kbd">E</span> eye &bull; <span class="kbd">P</span> style
+        &bull; <span class="kbd">F</span> cadence &bull;
+        <span class="kbd">C</span> mono &bull; <span class="kbd">D</span> hand
+        HUD &bull; <span class="kbd">H</span> OBS &bull;
+        <span class="kbd">R</span> mirror &bull;
+        <span class="kbd">M</span> sound &bull;
+        <span class="kbd">S</span> studio panel
+      </p>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
